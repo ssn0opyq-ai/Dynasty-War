@@ -1,0 +1,33 @@
+{
+  "window": [
+    {
+      "name": "Viewport",
+
+      "open": true,
+
+      "layout": {
+        "attach": "TopPanel",
+        "side": "Bottom"
+      },
+
+      "size": {
+        "x": 1000,
+        "y": 680
+      },
+
+      "flags": [
+        "NoMove",
+        "NoResize",
+        "NoCollapse",
+        "NoTitleBar"
+      ],
+
+      "color": {
+        "r": 40,
+        "g": 40,
+        "b": 40,
+        "a": 0
+      }
+    }
+  ]
+}

@@ -1,0 +1,57 @@
+{
+  "window": [
+    {
+      "name": "TopPanel",
+
+      "open": true,
+
+      "position": {
+        "x": 0,
+        "y": 0
+      },
+
+      "size": {
+        "x": 1280,
+        "y": 40
+      },
+
+      "flags": [
+        "NoMove",
+        "NoResize",
+        "NoCollapse",
+        "NoTitleBar"
+      ],
+
+      "color": {
+        "r": 40,
+        "g": 40,
+        "b": 40,
+        "a": 0
+      },
+
+      "widget": [
+        {
+          "type": "button",
+
+          "id": 10,
+
+          "position": {
+            "x": 10,
+            "y": 10
+          },
+
+          "name": "File",
+
+          "visible": true,
+
+          "active": true,
+
+          "action": [
+            "/states/editor_mode/top_panel/filePopUpMenu"
+          ]
+        }
+
+      ]
+    }
+  ]
+}

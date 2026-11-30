@@ -1,0 +1,19 @@
+# Visual Studio
+.vs/
+
+# CMake build
+out/
+
+# CMake cache
+CMakeCache.txt
+CMakeFiles/
+
+# Generated files
+*.user
+*.suo
+*.pdb
+
+# Build artifacts
+*.exe
+*.dll
+*.lib

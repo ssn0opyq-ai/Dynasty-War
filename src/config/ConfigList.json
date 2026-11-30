@@ -1,0 +1,38 @@
+{
+  "configs": [
+    {
+      "name": "UI",
+      "path": "config/UIElementsList.json",
+      "autoload": true
+    },
+    {
+      "name": "States",
+      "path": "config/States.json",
+      "autoload": true
+    },
+    {
+      "type": "UI",
+      "name": "TopPanel",
+      "path": "config/UI/EditorMode/TopPanel.json",
+      "autoload": true
+    },
+    {
+      "type": "UI",
+      "name": "Viewport",
+      "path": "config/UI/EditorMode/Viewport.json",
+      "autoload": true
+    },
+    {
+      "type": "UI",
+      "name": "ToolBar",
+      "path": "config/UI/EditorMode/Toolbar.json",
+      "autoload": true
+    },
+    {
+      "type": "UI",
+      "name": "FileButtonPopUpMenu",
+      "path": "config/UI/EditorMode/FileButtonPopUpMenu.json",
+      "autoload": true
+    }
+  ]
+}

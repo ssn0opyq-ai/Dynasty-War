@@ -1,0 +1,9 @@
+{
+  "states": {
+    "editor_mode": {
+      "top_panel": {
+        "filePopUpMenu": false
+      }
+    }
+  }
+}

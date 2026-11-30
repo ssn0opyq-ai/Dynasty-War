@@ -1,0 +1,16 @@
+{
+  "popUp": [
+    {
+      "name": "FilePopUpMenu",
+
+      "position": {
+        "x": 20,
+        "y": 20
+      },
+
+      "open": {
+        "bind": "/states/editor_mode/top_panel/filePopUpMenu"
+      }
+    }
+  ]
+}

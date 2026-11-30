@@ -1,0 +1,35 @@
+{
+  "window": [
+    {
+      "id": 0,
+
+      "name": "SidePanel",
+
+      "open": true,
+
+      "layout": {
+        "attach": "Viewport",
+        "side": "Right"
+      },
+
+      "size": {
+        "x": 280,
+        "y": 680
+      },
+
+      "flags": [
+        "NoMove",
+        "NoResize",
+        "NoCollapse",
+        "NoTitleBar"
+      ],
+
+      "color": {
+        "r": 40,
+        "g": 40,
+        "b": 40,
+        "a": 0
+      }
+    }
+  ]
+}
