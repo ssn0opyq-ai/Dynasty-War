@@ -115,7 +115,21 @@ add_executable(SFMLTest
  "src/ui/elements/UIButton.h"
  "src/ui/elements/UIButton.cpp" 
  "src/ui/elements/UIPopUp.h" 
- "src/ui/elements/UIPopUp.cpp")
+ "src/ui/elements/UIPopUp.cpp" 
+ "src/core/IDManager.h"
+ "src/core/IDManager.cpp"
+ "src/core/ConfigManager.h"
+ "src/core/ConfigManager.cpp"
+ "src/core/StateManager.h"
+ "src/core/StateManager.cpp"
+ "src/ui/UIDataManager.h"
+ "src/ui/UIDataManager.cpp" 
+ "src/ui/UIElementParser.h" 
+ "src/ui/UIElementParser.cpp" 
+ "src/ui/UIElementFactory.h"
+ "src/ui/UIElementFactory.cpp"
+ "src/core/ConfigNavigator.h"
+ "src/core/ConfigNavigator.cpp" "src/ui/UILogic.h" "src/ui/UILogic.cpp")
 
 target_include_directories(SFMLTest PRIVATE
     ${imgui_SOURCE_DIR}

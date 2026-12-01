@@ -1,20 +1,25 @@
+
 #include "UIRenderer.h"
 
-#include <imgui.h>
+#include "UI.h"
+#include "UIElement.h"
+#include "UILogic.h"
 
 #include "elements/UIWindow.h"
 #include "elements/UIButton.h"
+#include "elements/UIPopUp.h"
 
-#include <spdlog/spdlog.h>
+#include <imgui.h>
 
-UIRenderer::UIRenderer(DataManager& dm)
-    : DM(dm)
+
+UIRenderer::UIRenderer(UILogic& logic)
+    : m_Logic(logic)
 {
 }
 
+
 void UIRenderer::DrawElement(
-    UIElement& element,
-    UI& ui)
+    UIElement& element)
 {
     if (!element.getIsVisible())
         return;
@@ -25,7 +30,7 @@ void UIRenderer::DrawElement(
         ImVec2(position.x, position.y)
     );
 
-    if (element.GetType() != std::string("button"))
+    if (std::string_view(element.GetType()) != "button")
         return;
 
     if (!element.getIsActive())
@@ -34,12 +39,7 @@ void UIRenderer::DrawElement(
     ImGui::PushID(element.getID());
 
     if (ImGui::Button(element.getName().c_str()))
-    {
-        spdlog::info("Button pressed: {}", element.getName());
-
-        HandleButton(element);
-    }
-    
+        m_Logic.HandleButton(element);
 
     ImGui::PopID();
 
@@ -47,84 +47,33 @@ void UIRenderer::DrawElement(
         ImGui::EndDisabled();
 }
 
-void UIRenderer::HandleButton(UIElement& element)
+
+void UIRenderer::DrawPopUp(
+    UIPopUp& popup)
 {
-    UIButton* button = dynamic_cast<UIButton*>(&element);
+    const std::string& name = popup.getName();
 
-    if (!button)
-        return;
+    const bool requested =
+        m_Logic.IsPopupRequested(popup);
 
-    for (const auto& action : button->getActionList())
-    {
-        try
-        {
-            const auto& oldState = DM.getState(action);
-
-            if (!oldState.is_boolean())
-            {
-                spdlog::error(
-                    "Action state is not boolean: {}",
-                    action
-                );
-                continue;
-            }
-
-            bool before = oldState.get<bool>();
-
-            DM.switchState(action);
-
-            bool after = DM.getState(action).get<bool>();
-
-            spdlog::info(
-                "Button action: {} | Path: {} | {} -> {}",
-                button->getName(),
-                action,
-                before,
-                after
-            );
-        }
-        catch (const std::exception& e)
-        {
-            spdlog::error(
-                "Button action failed: {} | Path: {} | Error: {}",
-                button->getName(),
-                action,
-                e.what()
-            );
-        }
-    }
-}
-
-void UIRenderer::DrawPopUp(UIElement& element)
-{
-    static std::unordered_set<std::string> opened;
-
-    const std::string& name = element.getName();
-    const std::string& bind = element.getOpenBind();
-
-    bool state = DM.getState(bind).get<bool>();
-
-    if (state && !opened.contains(name))
+    if (requested && !m_OpenedPopups.contains(name))
     {
         ImGui::OpenPopup(name.c_str());
-        opened.insert(name);
+        m_OpenedPopups.insert(name);
     }
 
-    if (!state)
-    {
-        opened.erase(name);
-    }
+    if (!requested)
+        m_OpenedPopups.erase(name);
 
     if (ImGui::BeginPopup(name.c_str()))
     {
         ImGui::EndPopup();
     }
 
-    if (state && !ImGui::IsPopupOpen(name.c_str()))
-    {
-        DM.setState(bind, false);
-    }
+    if (requested && !ImGui::IsPopupOpen(name.c_str()))
+        m_Logic.ClosePopup(popup);
 }
+
 
 void UIRenderer::DrawWindow(
     UI& ui,
@@ -177,7 +126,7 @@ void UIRenderer::DrawWindow(
         if (element->getParentID() != window.getID())
             continue;
 
-        DrawElement(*element, ui);
+        DrawElement(*element);
     }
 
     ImGui::End();
@@ -187,6 +136,7 @@ void UIRenderer::DrawWindow(
     window.setOpen(open);
 }
 
+
 void UIRenderer::DrawAll(UI& ui)
 {
     for (auto& [name, element] : ui.GetElements())
@@ -194,16 +144,17 @@ void UIRenderer::DrawAll(UI& ui)
         if (!element)
             continue;
 
-        UIWindow* window =
-            dynamic_cast<UIWindow*>(element.get());
-
-        if (window)
+        if (auto* window =
+            dynamic_cast<UIWindow*>(element.get()))
+        {
             DrawWindow(ui, *window);
+            continue;
+        }
 
-        UIPopUp* pop =
-            dynamic_cast<UIPopUp*>(element.get());
-
-        if (pop)
-            DrawPopUp(*pop);
+        if (auto* popup =
+            dynamic_cast<UIPopUp*>(element.get()))
+        {
+            DrawPopUp(*popup);
+        }
     }
 }

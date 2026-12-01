@@ -2,7 +2,7 @@
   "window": [
     {
       "name": "TopPanel",
-
+      "id": 0,
       "open": true,
 
       "position": {

@@ -1,3 +1,4 @@
+
 #pragma once
 
 #include <memory>
@@ -6,19 +7,17 @@
 
 #include <nlohmann/json.hpp>
 
-#include "../core/DataManager.h"
-
 #include "UIElement.h"
-#include "elements/UIWindow.h"
-#include "elements/UIButton.h"
-#include "elements/UIPopUp.h"
+#include "UIElementFactory.h"
+
+class DataManager;
 
 class UI
 {
 public:
 
     bool Load(
-        const DataManager& dataManager
+        DataManager& dataManager
     );
 
 public:
@@ -55,27 +54,13 @@ private:
         const nlohmann::json& config
     );
 
-private:
-    // temp block have to be refactored for tamplate
-    void CreateWindow(
-        const nlohmann::json& jsonWindow
-    );
-
-    // widget in same config
-    void createButton(const int& parentId,const nlohmann::json& config);
-    void ApplyButtonActions(UIButton& button, 
-        const nlohmann::json& json
-    );
-
-    void createPopUp(const nlohmann::json& jpop);
-private:
-
-    void ApplyBaseProperties(
-        UIElement& element,
-        const nlohmann::json& json
+    bool AddElement(
+        std::unique_ptr<UIElement> element
     );
 
 private:
+
+    UIElementFactory m_ElementFactory;
 
     std::unordered_map
         <

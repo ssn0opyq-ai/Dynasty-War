@@ -1,17 +1,22 @@
+
 #pragma once
 
-#include "UI.h"
-#include "../core/DataManager.h"
+#include <string>
+#include <unordered_set>
+
+class UI;
+class UIElement;
+class UIWindow;
+class UIPopUp;
+class UILogic;
 
 class UIRenderer
 {
 public:
 
-    UIRenderer(DataManager& dm);
+    explicit UIRenderer(UILogic& logic);
 
     void DrawAll(UI& ui);
-
-    void HandleButton(UIElement& element);
 
 private:
 
@@ -21,11 +26,16 @@ private:
     );
 
     void DrawElement(
-        UIElement& element,
-        UI& ui
+        UIElement& element
     );
 
-    void DrawPopUp(UIElement& element);
+    void DrawPopUp(
+        UIPopUp& popup
+    );
 
-    DataManager& DM;
+private:
+
+    UILogic& m_Logic;
+
+    std::unordered_set<std::string> m_OpenedPopups;
 };

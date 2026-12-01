@@ -1,22 +1,29 @@
+
 #include "UI.h"
 
 #include <spdlog/spdlog.h>
 
-#include "../parsers/ImGuiFlagParser.h"
+#include "../core/DataManager.h"
+#include "../core/ConfigNavigator.h"
+
 
 bool UI::Load(
-    const DataManager& dataManager)
+    DataManager& dataManager)
 {
     try
     {
         m_Elements.clear();
 
         const auto& configs =
-            dataManager.getUIConfigList();
+            dataManager.GetUIDataManager().GetConfigs();
 
         for (const auto& config : configs)
         {
-            LoadConfig(config);
+            if (!LoadConfig(config))
+            {
+                m_Elements.clear();
+                return false;
+            }
         }
 
         spdlog::info(
@@ -28,6 +35,8 @@ bool UI::Load(
     }
     catch (const std::exception& e)
     {
+        m_Elements.clear();
+
         spdlog::error(
             "Failed to load UI: {}",
             e.what()
@@ -37,415 +46,218 @@ bool UI::Load(
     }
 }
 
+
 bool UI::LoadConfig(
     const nlohmann::json& config)
 {
-    if (config.contains("popUp"))
-    {
-        if (!config["popUp"].is_array())
+    // Validate structural blocks before processing them.
+    const auto validateBlocks =
+        [](const nlohmann::json& source, const std::string& key)
         {
-            spdlog::error("'popUp' must be an array");
-        }
-        else
-        {
-            for (const auto& jsonPopUp : config["popUp"])
+            const auto nodes =
+                ConfigNavigator::FindByKey(source, key);
+
+            for (const auto& node : nodes)
             {
-                createPopUp(jsonPopUp);
-            }
-        }
-    }
+                if (!node.value || !node.value->is_array())
+                {
+                    spdlog::error(
+                        "UI config: '{}' must be an array",
+                        key
+                    );
 
-    if (config.contains("window"))
+                    return false;
+                }
+            }
+
+            return true;
+        };
+
+
+    if (!validateBlocks(config, "popUp"))
+        return false;
+
+    if (!validateBlocks(config, "window"))
+        return false;
+
+
+    // Load popups.
+    const auto popUps =
+        ConfigNavigator::FindBlocks(config, "popUp");
+
+    for (const auto& block : popUps)
     {
-        for (const auto& jsonWindow :
-            config["window"])
+        if (!block.element || !block.element->is_object())
         {
-            CreateWindow(
-                jsonWindow
+            spdlog::error(
+                "Invalid popup configuration"
             );
-            if (jsonWindow.contains("widget")) {
-                if (!jsonWindow["widget"].is_array())
-                {
-                    spdlog::error("'widget' must be array");
-                }
-                else
-                {
-                    for (const auto& wConf : jsonWindow["widget"])
-                    {
-                        if (!wConf.contains("type"))
-                            continue;
 
-                        if (wConf["type"].get<std::string>() == "button")
-                            createButton(
-                                jsonWindow["id"].get<int>(),
-                                wConf
-                            );
-                    }
-                }
+            return false;
+        }
+
+        auto element = m_ElementFactory.Create(
+            "popUp",
+            *block.element
+        );
+
+        if (!AddElement(std::move(element)))
+            return false;
+    }
+
+
+    // Load windows and their nested widgets.
+    const auto windows =
+        ConfigNavigator::FindBlocks(config, "window");
+
+    for (const auto& windowBlock : windows)
+    {
+        if (!windowBlock.element ||
+            !windowBlock.element->is_object())
+        {
+            spdlog::error(
+                "Invalid window configuration"
+            );
+
+            return false;
+        }
+
+        auto window = m_ElementFactory.Create(
+            "window",
+            *windowBlock.element
+        );
+
+        if (!AddElement(std::move(window)))
+            return false;
+
+
+        // Widgets are searched inside their owning window.
+        if (!validateBlocks(*windowBlock.element, "widget"))
+            return false;
+
+        const auto widgets =
+            ConfigNavigator::FindBlocks(
+                *windowBlock.element,
+                "widget"
+            );
+
+        for (const auto& widgetBlock : widgets)
+        {
+            if (!widgetBlock.element ||
+                !widgetBlock.element->is_object())
+            {
+                spdlog::error(
+                    "Invalid widget configuration"
+                );
+
+                return false;
             }
+
+            const auto& widgetConfig =
+                *widgetBlock.element;
+
+            if (!widgetConfig.contains("type"))
+                continue;
+
+            if (!widgetConfig["type"].is_string())
+            {
+                spdlog::error(
+                    "Invalid widget type"
+                );
+
+                return false;
+            }
+
+            const std::string type =
+                widgetConfig["type"].get<std::string>();
+
+            // The owner is the object containing this widget block.
+            const int parentId =
+                widgetBlock.owner
+                ? widgetBlock.owner->value("id", -1)
+                : -1;
+
+            auto widget = m_ElementFactory.Create(
+                type,
+                widgetConfig,
+                parentId
+            );
+
+            if (!AddElement(std::move(widget)))
+                return false;
         }
     }
+
     return true;
 }
 
-void UI::CreateWindow(
-    const nlohmann::json& jsonWindow)
+
+bool UI::AddElement(
+    std::unique_ptr<UIElement> element)
 {
-    auto window =
-        std::make_unique<UIWindow>();
+    if (!element)
+        return false;
 
-    ApplyBaseProperties(
-        *window,
-        jsonWindow
-    );
+    const std::string& name =
+        element->getName();
 
-    const std::string name =
-        window->getName();
-
-    m_Elements.emplace(
-        name,
-        std::move(window)
-    );
-
-    spdlog::info(
-        "Loaded UIWindow: {}",
-        name
-    );
-}
-
-void UI::createButton(const int& parentId,const nlohmann::json& config)
-{
-
-    auto button =
-        std::make_unique<UIButton>();
-
-    ApplyBaseProperties(
-        *button,
-        config
-    );
-    ApplyButtonActions(*button, config);
-
-    button->setParentID(parentId);
-
-    const std::string name =
-        button->getName();
-
-    m_Elements.emplace(
-        name,
-        std::move(button)
-    );
-
-    spdlog::info("Loaded UIButton: {}, parent ID: {}",
-        name, 
-        parentId
-    );
-}
-
-void UI::ApplyButtonActions(
-    UIButton& button,
-    const nlohmann::json& json)
-{
-    if (!json.contains("action"))
-        return;
-
-    if (!json["action"].is_array())
+    if (m_Elements.find(name) != m_Elements.end())
     {
         spdlog::error(
-            "Action must be an array for button '{}'",
-            button.getName()
+            "Duplicate UI element name: '{}'",
+            name
         );
-        return;
+
+        return false;
     }
 
-    std::vector<std::string> actions;
-
-    for (const auto& action : json["action"])
-    {
-        if (!action.is_string())
-        {
-            spdlog::error(
-                "Invalid action type for button '{}'",
-                button.getName()
-            );
-            continue;
-        }
-
-        actions.push_back(action.get<std::string>());
-    }
-
-    button.addActionList(actions);
-}
-
-
-void UI::createPopUp(const nlohmann::json& jpop)
-{
-    auto popUp =
-        std::make_unique<UIPopUp>();
-
-    ApplyBaseProperties(
-        *popUp,
-        jpop
+    spdlog::info(
+        "Loaded UI element: {} | Type: {}",
+        name,
+        element->GetType()
     );
-
-    const std::string name =
-        popUp->getName();
 
     m_Elements.emplace(
         name,
-        std::move(popUp)
+        std::move(element)
     );
 
-    spdlog::info(
-        "Loaded UIPopUp: {}",
-        name
-    );
+    return true;
 }
 
 
-void UI::ApplyBaseProperties(
-    UIElement& element,
-    const nlohmann::json& json)
-{
-    if (json.contains("id")) {
-        int id = json["id"].get<int>();
-        if (id == -1)
-            spdlog::error("Unexpected error: invalid ID (-1) for UI element '{}'", element.getName());
-            element.setID(
-                id
-        );
-    }
-
-    if (json.contains("name"))
-    {
-        element.setName(
-            json["name"]
-            .get<std::string>()
-        );
-    }
-
-    if (json.contains("open"))
-    {
-        const auto& open = json["open"];
-
-        if (open.is_boolean())
-        {
-            element.setOpen(
-                open.get<bool>()
-            );
-        }
-
-        if (open.is_object())
-        {
-            if (!open.contains("bind"))
-            {
-                spdlog::error(
-                    "Missing bind for UI element '{}'",
-                    element.getName()
-                );
-            }
-            else if (!open["bind"].is_string())
-            {
-                spdlog::error(
-                    "Invalid bind type for UI element '{}'",
-                    element.getName()
-                );
-            }
-            else
-            {
-                const std::string& bind =
-                    open["bind"].get_ref<const std::string&>();
-
-                if (bind.empty() || bind.front() != '/')
-                {
-                    spdlog::error(
-                        "Invalid JSON Pointer '{}' for UI element '{}'",
-                        bind,
-                        element.getName()
-                    );
-                }
-                else
-                {
-                    element.setOpenBind(bind);
-                }
-            }
-        }
-
-        if (!open.is_boolean() && !open.is_object())
-        {
-            spdlog::error(
-                "Invalid open property for UI element '{}'",
-                element.getName()
-            );
-        }
-    }
-
-    if (json.contains("visible"))
-    {
-        element.setIsVisible(
-            json["visible"]
-            .get<bool>()
-        );
-    }
-    if (json.contains("position"))
-    {
-        element.setPosition(
-            {
-                json["position"]["x"]
-                    .get<float>(),
-
-                json["position"]["y"]
-                    .get<float>()
-            }
-        );
-    }
-
-    if (json.contains("size"))
-    {
-        element.setSize(
-            {
-                json["size"]["x"]
-                    .get<float>(),
-
-                json["size"]["y"]
-                    .get<float>()
-            }
-        );
-    }
-
-    if (json.contains("flags"))
-    {
-        UIWindow* window =
-            dynamic_cast<UIWindow*>(
-                &element
-                );
-
-        if (window)
-        {
-            window->setWindowFlags(
-                ImGuiFlagParser::
-                ParseWindowFlags(
-                    json["flags"]
-                )
-            );
-        }
-    }
-
-    if (json.contains("color"))
-    {
-        element.setColor(
-            sf::Color(
-                json["color"]["r"]
-                .get<uint8_t>(),
-
-                json["color"]["g"]
-                .get<uint8_t>(),
-
-                json["color"]["b"]
-                .get<uint8_t>(),
-
-                json["color"]["a"]
-                .get<uint8_t>()
-            )
-        );
-    }
-
-    if (json.contains("layout"))
-    {
-        const auto& layout =
-            json["layout"];
-
-        if (layout.contains("attach"))
-        {
-            element.setAttachTo(
-                layout["attach"]
-                .get<std::string>()
-            );
-        }
-
-        if (layout.contains("side"))
-        {
-            element.setSide(
-                layout["side"]
-                .get<std::string>()
-            );
-        }
-
-        if (layout.contains("padding"))
-        {
-            const auto& padding =
-                layout["padding"];
-
-            if (padding.contains("left"))
-            {
-                element.setPaddingLeft(
-                    padding["left"]
-                    .get<float>()
-                );
-            }
-
-            if (padding.contains("right"))
-            {
-                element.setPaddingRight(
-                    padding["right"]
-                    .get<float>()
-                );
-            }
-
-            if (padding.contains("top"))
-            {
-                element.setPaddingTop(
-                    padding["top"]
-                    .get<float>()
-                );
-            }
-
-            if (padding.contains("bottom"))
-            {
-                element.setPaddingBottom(
-                    padding["bottom"]
-                    .get<float>()
-                );
-            }
-        }
-    }
-}
-
+// Element accessors
 
 UIElement* UI::GetElement(
     const std::string& name)
 {
-    auto it =
-        m_Elements.find(name);
+    auto it = m_Elements.find(name);
 
     if (it == m_Elements.end())
-    {
         return nullptr;
-    }
 
     return it->second.get();
 }
+
 
 const UIElement* UI::GetElement(
     const std::string& name) const
 {
-    auto it =
-        m_Elements.find(name);
+    auto it = m_Elements.find(name);
 
     if (it == m_Elements.end())
-    {
         return nullptr;
-    }
 
     return it->second.get();
 }
 
+
 bool UI::HasElement(
     const std::string& name) const
 {
-    return
-        m_Elements.find(name)
-        != m_Elements.end();
+    return m_Elements.find(name) != m_Elements.end();
 }
+
 
 std::unordered_map
 <
@@ -455,6 +267,7 @@ std::unordered_map
 {
     return m_Elements;
 }
+
 
 const std::unordered_map
 <

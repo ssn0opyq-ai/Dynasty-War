@@ -1,3 +1,4 @@
+
 #include <SFML/Graphics.hpp>
 
 #include <imgui.h>
@@ -8,6 +9,7 @@
 #include "core/DataManager.h"
 
 #include "ui/UI.h"
+#include "ui/UILogic.h"
 #include "ui/UIRenderer.h"
 #include "ui/UILayoutManager.h"
 
@@ -18,9 +20,7 @@ int main()
         "Dynasty War"
     );
 
-    window.setFramerateLimit(
-        60
-    );
+    window.setFramerateLimit(60);
 
     if (!ImGui::SFML::Init(window))
     {
@@ -33,24 +33,12 @@ int main()
 
     DataManager dataManager;
 
-    if (!dataManager.loadUIConfigs())
+    if (!dataManager.Initialize())
     {
-        spdlog::critical(
-            "Failed to load UI configs"
-        );
-
+        ImGui::SFML::Shutdown();
         return -1;
     }
 
-    if (!dataManager.loadStates())
-    {
-        spdlog::critical(
-            "Failed to load states configs"
-        );
-
-        return -2;
-    }
-    
     UI ui;
 
     if (!ui.Load(dataManager))
@@ -59,10 +47,12 @@ int main()
             "Failed to create UI"
         );
 
+        ImGui::SFML::Shutdown();
         return -1;
     }
 
-    UIRenderer renderer(dataManager);
+    UILogic uiLogic(dataManager);
+    UIRenderer renderer(uiLogic);
 
     UILayoutManager layoutManager;
 
@@ -74,15 +64,10 @@ int main()
 
         while (window.pollEvent(event))
         {
-            ImGui::SFML::ProcessEvent(
-                event
-            );
+            ImGui::SFML::ProcessEvent(event);
 
-            if (event.type ==
-                sf::Event::Closed)
-            {
+            if (event.type == sf::Event::Closed)
                 window.close();
-            }
         }
 
         ImGui::SFML::Update(
@@ -90,25 +75,15 @@ int main()
             deltaClock.restart()
         );
 
-        layoutManager.Resolve(
-            ui
-        );
+        layoutManager.Resolve(ui);
 
-        renderer.DrawAll(
-            ui
-        );
+        renderer.DrawAll(ui);
 
         window.clear(
-            sf::Color(
-                30,
-                30,
-                30
-            )
+            sf::Color(30, 30, 30)
         );
 
-        ImGui::SFML::Render(
-            window
-        );
+        ImGui::SFML::Render(window);
 
         window.display();
     }
