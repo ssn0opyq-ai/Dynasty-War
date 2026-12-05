@@ -1,8 +1,19 @@
 {
   "states": {
-    "editor_mode": {
-      "top_panel": {
-        "filePopUpMenu": false
+    "app": {
+      "console": false,
+      "consoleOutPut": [
+
+      ],
+      "close": false,
+
+      "editor_mode": {
+        "is_editor_mode": false,
+
+        "top_panel": {
+          "filePopUpMenu": false
+        }
+
       }
     }
   }

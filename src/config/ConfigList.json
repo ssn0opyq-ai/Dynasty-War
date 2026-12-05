@@ -17,7 +17,7 @@
     },
     {
       "type": "UI",
-      "path": "config/UI/EditorMode/Viewport.json",
+      "path": "config/UI/EditorMode/ViewPort.json",
       "autoload": true
     },
     {
@@ -28,6 +28,16 @@
     {
       "type": "UI",
       "path": "config/UI/EditorMode/FileButtonPopUpMenu.json",
+      "autoload": true
+    },
+    {
+      "type": "UI",
+      "path": "config/UI/app/ConsoleWindow.json",
+      "autoload": true
+    },
+    {
+      "type": "Binds",
+      "path": "config/Binds.json",
       "autoload": true
     }
   ]

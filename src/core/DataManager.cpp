@@ -2,6 +2,8 @@
 
 #include "../ConfigLoader.h"
 
+#include <algorithm>
+
 #include <spdlog/spdlog.h>
 
 DataManager::DataManager(){
@@ -28,25 +30,67 @@ UIDataManager& DataManager::GetUIDataManager()
     return m_UIDataManager;
 }
 
+BindManager& DataManager::GetBindManager()
+{
+    return m_BindManager;
+}
+
 bool DataManager::Initialize()
 {
-    if (!GetConfigManager().buildConfigMap())
-        return false;
+    try
+    {
+        if (!GetConfigManager().buildConfigMap())
+            return false;
 
-    std::vector<std::string> allTypes = GetConfigManager().getAllConfigType();
+        const std::vector<std::string> allTypes =
+            GetConfigManager().getAllConfigType();
 
-    if (allTypes.empty())
-        return false;
+        if (allTypes.empty())
+            return false;
 
-    for (const auto& type : allTypes) {
-        auto& configs = GetConfigManager().GetConfigsByType(type);
-        for(const auto& config:configs)
-            if (config.autoload) {
-                AutoLoadProc(type, config.path);
-            }
-            
+        // The config map is unordered, but some types depend on others:
+        // UI needs the block names from List. So the order is fixed here.
+        static const std::vector<std::string> priority =
+        {
+            "List",
+            "States",
+            "UI",
+            "Binds"
+        };
+
+        std::vector<std::string> ordered;
+
+        for (const auto& type : priority)
+        {
+            if (std::find(allTypes.begin(), allTypes.end(), type)
+                != allTypes.end())
+                ordered.push_back(type);
+        }
+
+        for (const auto& type : allTypes)
+        {
+            if (std::find(priority.begin(), priority.end(), type)
+                == priority.end())
+                ordered.push_back(type);
+        }
+
+        for (const auto& type : ordered) {
+            const auto& configs = GetConfigManager().GetConfigsByType(type);
+
+            for (const auto& config : configs)
+                if (config.autoload) {
+                    AutoLoadProc(type, config.path);
+                }
+        }
+
+        return true;
     }
-    return true;
+    catch (const std::exception& e)
+    {
+        spdlog::error("Failed to initialize data: {}", e.what());
+
+        return false;
+    }
 }
 
 void DataManager::AutoLoadProc(const std::string& type, const std::string& path)
@@ -77,5 +121,8 @@ void DataManager::AutoLoadProc(const std::string& type, const std::string& path)
 
         GetUIDataManager().AddUIConfig(config);
     }
-}
 
+    if (type == "Binds") {
+        GetBindManager().LoadBinds(config);
+    }
+}

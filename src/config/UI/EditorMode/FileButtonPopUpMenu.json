@@ -9,8 +9,33 @@
       },
 
       "open": {
-        "bind": "/states/editor_mode/top_panel/filePopUpMenu"
-      }
+        "bind": "/states/app/editor_mode/top_panel/filePopUpMenu"
+      },
+      "widget": [
+        {
+          "type": "button",
+          "name": "help",
+          "action": [
+            "help"
+          ],
+          "position": {
+            "x": 5,
+            "y": 5
+          }
+        },
+        {
+          "type": "button",
+          "name": "close",
+          "action": [
+            "close"
+          ],
+          "position": {
+            "x": 5,
+            "y": 30
+          }
+        }
+
+      ]
     }
   ]
 }

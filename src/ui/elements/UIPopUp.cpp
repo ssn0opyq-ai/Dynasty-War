@@ -1,4 +1,4 @@
-#include "UIPopup.h"
+#include "UIPopUp.h"
 
 const char* UIPopUp::GetType() const
 {

@@ -4,7 +4,7 @@ This document describes the **current implementation**, not planned features.
 
 ## Overview
 
-The framework loads UI configuration and state data from JSON, assigns IDs, builds a UI element tree through a factory, resolves layout, and renders everything through ImGui. User actions are handled by a separate logic layer, so the renderer never touches data directly.
+The application loads UI, State and bind configuration from JSON, builds a tree of UI elements, resolves their layout and draws them through ImGui. Everything the user can do (a key, a button, the console) is a **command line**; commands are executed in one place, once per frame.
 
 ```text
 JSON files
@@ -12,109 +12,126 @@ JSON files
     v
 ConfigLoader --> DataManager (facade)
                     |
-     +--------------+--------------+---------------+
-     |              |              |               |
-ConfigManager   IDManager     StateManager    UIDataManager
-(config paths)  (unique IDs)  (States)        (UI configs + types)
-                    |
-              ConfigNavigator (recursive JSON search, used by IDManager and UI)
-                                   |
-                                   v
-                                  UI --- UIElementFactory --- UIElementParser
-                                   |
-                           UIElement collection
-                                   |
-                  +----------------+----------------+
-                  |                                 |
-                  v                                 v
-           UILayoutManager                      UIRenderer --> UILogic --> DataManager
-           (positions)                          (ImGui)        (actions, popup state)
+     +-------+------+-------+--------------+-------------+
+     |       |              |              |             |
+ConfigManager IDManager StateManager  UIDataManager  BindManager
+(config map)  (unique   (States)      (UI configs    (key binds)
+              IDs)                    + block names)
+
+Application (owns everything, runs the frame loop)
+    |
+    +-- UI -------- UIElementFactory -- UIElementParser
+    |    |  \
+    |    |   UIElementIndex (by ID / by name)
+    |    +-- UILayoutManager      (positions)
+    |    +-- UIRenderer --> UILogic
+    |
+    +-- InputManager -- BindEvaluator ----------+
+    |                                           |
+    +-- UI buttons / console input -------------+--> CommandQueue
+                                                          |
+                                                          v
+    CommandExecutor --> CommandRegistry <-- APIs (Core, Data, UI)
+          ^
+          +-- Query(): read-only commands for texts bound to data
+
+spdlog --> ConsoleSink --> ConsoleBuffer --> console.get.out --> UIText
 ```
 
-## Runtime flow
+## Frame
 
-1. [`main.cpp`](src/main.cpp) initializes SFML and ImGui, creates `DataManager` and calls `Initialize()`, builds the `UI`, creates `UILogic` and `UIRenderer`, then runs the application loop.
-2. `DataManager::Initialize()` builds the config map through `ConfigManager` and loads every autoload config by its type via [`ConfigLoader`](src/ConfigLoader.h):
-   - `List` — registers the UI block names (`window`, `popUp`, ...) in `UIDataManager`.
-   - `States` — loads initial State data into `StateManager`.
-   - `UI` — runs `IDManager::CheckIDs` for every registered UI block name, then stores the config in `UIDataManager`.
+[`Application::Run`](src/application/Application.cpp) runs these stages in order:
 
-   The `List` config has to be loaded before the `UI` configs, because `CheckIDs` uses the registered block names. Types are currently taken from an `unordered_map`, so this order is not guaranteed (see [Known limitations](#known-limitations)).
-3. `UI::Load()` goes through the stored UI configs and creates elements (see [UI loading](#ui-loading)).
-4. Every frame in `main`: `UILayoutManager::Resolve()` updates positions, then `UIRenderer::DrawAll()` draws windows and popups.
+1. Events: ImGui and `InputManager` receive every event.
+2. Binds: `BindEvaluator` is asked once per frame; actions of the triggered binds go to the `CommandQueue` (skipped while a text field has the keyboard).
+3. Layout: `UILayoutManager::Resolve`.
+4. Drawing: `UIRenderer::DrawAll`. Button clicks and Enter in an input only push lines to the queue.
+5. Commands: `CommandExecutor::ProcessQueue` runs everything queued (commands queued by commands wait for the next frame).
+6. Render.
 
-## Core components
+## Startup
 
-### Data and configuration (`src/core`)
+1. [`main.cpp`](src/main.cpp) creates `Application` and calls `Initialize()` and `Run()`.
+2. `Application` installs the `ConsoleSink` into spdlog, so even the start-up log reaches the console.
+3. `DataManager::Initialize()` loads the configs in a fixed order by type: `List`, `States`, `UI`, `Binds`, others. For `UI` configs it first assigns IDs (`IDManager::CheckIDs`).
+4. `UI::Load()` builds the elements (see below) and resolves `attach` references to IDs.
+5. The APIs register their commands in the `CommandRegistry`.
 
-- [`DataManager`](src/core/DataManager.h) — facade that owns the managers below and runs the loading sequence.
-- [`ConfigManager`](src/core/ConfigManager.h) — builds the config map from `ConfigList.json` and gives access to config paths by type.
-- [`IDManager`](src/core/IDManager.h) — keeps the set of reserved IDs and normalizes IDs inside UI configs:
-  - negative IDs are replaced with a new unique ID;
-  - duplicate IDs are shifted to the next free value;
-  - a missing ID is generated (the block must have a valid `name`).
+## Data and configuration (`src/core`)
 
-  `CheckIDs` modifies the loaded JSON in place, so elements are created with final IDs.
-- [`StateManager`](src/core/StateManager.h) — owns State data; States are addressed by JSON Pointer paths (`GetState`, `SetState`, `SwitchState`, `HaveState`).
-- [`ConfigNavigator`](src/core/ConfigNavigator.h) — static helpers for recursive JSON search: `FindByKey`, `FindByValue`, `FindBlocks`, `FindMutableBlocks`. A "block" is an array under a given key; each result keeps a pointer to the element and to the object that owns the array.
-- [`ConfigLoader`](src/ConfigLoader.h) — JSON file loading and existence checks.
+- [`DataManager`](src/core/DataManager.h) — facade over the managers below; runs the loading sequence.
+- [`ConfigManager`](src/core/ConfigManager.h) — config map from `ConfigList.json`.
+- [`IDManager`](src/core/IDManager.h) — keeps IDs unique and assigns missing ones.
+- [`StateManager`](src/core/StateManager.h) — State data addressed by JSON Pointer paths.
+- [`ConfigNavigator`](src/core/ConfigNavigator.h) — recursive JSON search used by `IDManager`.
+- [`ConfigLoader`](src/ConfigLoader.h) — JSON file loading.
+- [`ConsoleBuffer`](src/core/ConsoleBuffer.h) — the last lines of the console output (thread safe).
+- [`ConsoleSink`](src/core/ConsoleSink.h) — spdlog sink that copies every log line into the `ConsoleBuffer`.
 
-### UI model (`src/ui`)
+## Input (`src/core/input`)
 
-- [`UI`](src/ui/UI.h) — owns the element collection (`std::unordered_map<name, std::unique_ptr<UIElement>>`) and builds it from the loaded configs.
-- [`UIElementFactory`](src/ui/UIElementFactory.h) — `Create(type, config, parentId)` returns a ready element for `window`, `button` or `popUp`, or `nullptr` for an unknown type.
-- [`UIElementParser`](src/ui/UIElementParser.h) — applies JSON properties to elements (base properties, button actions).
-- [`UIDataManager`](src/ui/UIDataManager.h) — stores UI configs and the list of UI block names.
-- [`UIElement`](src/ui/UIElement.h) — abstract base class with shared properties, including `id` and `parentID`.
-- [`UIWindow`](src/ui/elements/UIWindow.h) — window element and ImGui window flags.
-- [`UIButton`](src/ui/elements/UIButton.h) — button element and its list of State-action paths.
-- [`UIPopUp`](src/ui/elements/UIPopUp.h) — popup element; its open state is bound to a State path.
+- [`InputManager`](src/core/input/InputManager.h) — key state per frame: held, went down, went up.
+- [`BindManager`](src/core/input/BindManager.h) — binds loaded from `Binds.json`: keys, trigger, action (command lines).
+- [`BindEvaluator`](src/core/input/BindEvaluator.h) — decides whether a bind fired this frame. Triggers `press`, `hold`, `release` (alias `click`), combinable with `+`.
+
+## UI (`src/ui`)
+
+- [`UI`](src/ui/UI.h) — builds and owns the elements. Elements are kept in loading order.
+- [`UIElementIndex`](src/ui/UIElementIndex.h) — lookup by **ID** (O(1), used every frame) and by name (only for configs and commands). Names do not have to be unique; IDs must be.
+- [`UIElementFactory`](src/ui/UIElementFactory.h) / [`UIElementParser`](src/ui/UIElementParser.h) — create an element by type and apply its JSON properties.
+- [`UILayoutManager`](src/ui/UILayoutManager.h) — attached elements follow their target (by ID), anchored elements fill their parent.
+- [`UIRenderer`](src/ui/UIRenderer.h) — draws windows, child windows, popups, buttons, inputs and texts. Windows and popups get an ImGui label `name##id`, so equal names never merge.
+- [`UILogic`](src/ui/UILogic.h) — everything the UI does to data: button actions and input text go to the command queue, bound texts run read-only queries, open states are read and written through State binds.
+
+Elements ([`src/ui/elements`](src/ui/elements)): `UIWindow`, `UIButton`, `UIPopUp`, `UIInput`, `UIText`.
 
 ### UI loading
 
-`UI::LoadConfig` processes one config in this order:
+The root of a config file is a node whose children are the blocks listed in `UIElementsList.json`. `UI::LoadNode` creates an element (the block name is the type, except `widget`, where the type is the `type` field), then loads its children recursively. The `parentID` of a child is the ID of the element that contains it.
 
-1. Checks that the `popUp` and `window` blocks are arrays.
-2. Creates all popups.
-3. For each window: creates the window, then finds all `widget` blocks inside it recursively and creates them.
+Every element needs a valid, unique ID (assigned before loading). A reference such as `attach` is written as a name or an ID and is turned into an ID once, after everything is loaded; a bad reference is reported and that element is simply not positioned.
 
-The `parentID` of a widget is the `id` of the object that owns its `widget` array, so the hierarchy comes from the JSON structure. Widgets without a `type` are skipped. Element names must be unique: a duplicate name is an error. If any element fails, `UI::Load` clears all elements and returns `false`.
+## Commands (`src/command system`)
 
-### Logic (`src/ui`)
+- [`CommandRegistry`](src/command%20system/CommandRegistry.h) — name → handler with description and usage. A command is either a plain command or a **query** (read-only).
+- [`CommandQueue`](src/command%20system/CommandQueue.h) — command lines waiting for execution.
+- [`CommandExecutor`](src/command%20system/CommandExecutor.h):
+  - `Execute(line)` runs a line (`name arg1 "arg 2"`); a line starting with `/` is a shortcut for `state.toggle <path>`.
+  - `Query(line)` runs a line only if it is a query, does not log; `/path` is a shortcut for `state.value <path>`.
+  - `ProcessQueue()` runs the queue once per frame and logs every command and its result.
+- [`APIWrapper`](src/command%20system/api/APIWrapper.h) — a group of commands. An API does not execute anything; at startup it registers its commands. Modules:
+  - `CoreAPI`: `help`, `list`, `echo`, `console`, `console.submit`, `console.clear`, `console.get.out`, `close`.
+  - `DataAPI`: `state.get`, `state.value`, `state.set`, `state.toggle`.
+  - `UIAPI`: `ui.list`, `ui.open`, `ui.close`, `ui.toggle`.
 
-- [`UILogic`](src/ui/UILogic.h) — the only place where UI events change data:
-  - `HandleButton` toggles every boolean State listed in the button's actions;
-  - `IsPopupRequested` reads the popup's `open.bind` State;
-  - `ClosePopup` sets that State to `false`.
+Queries: `help`, `list`, `echo`, `console.get.out`, `state.get`, `state.value`, `ui.list`.
 
-### Layout and rendering (`src/ui`)
+[`ApplicationContext`](src/application/ApplicationContext.h) is a struct of references (window, data, UI, UI logic, command queue, console buffer) that the APIs receive.
 
-- [`UILayoutManager`](src/ui/UILayoutManager.h) — positions attached elements relative to their target (`Right`, `Left`, `Top`, `Bottom`) using padding values.
-- [`UIRenderer`](src/ui/UIRenderer.h) — draws windows, their child elements (selected by `parentID`) and popups. It talks only to `UILogic`, not to `DataManager`. Currently only buttons are drawn as widgets.
-- [`ImGuiFlagParser`](src/parsers/ImGuiFlagParser.h) — converts configured flag names into ImGui window flags.
+## Console
 
-## Configuration files
+```text
+spdlog -> ConsoleSink -> ConsoleBuffer
+                              |
+          console.get.out (query) -> UIText "bind" -> window
+typed text + Enter / Send -> UILogic::SubmitInput -> CommandQueue -> CommandExecutor
+```
 
-- [`ConfigList.json`](src/config/ConfigList.json) — lists configuration files and their types.
-- [`UIElementsList.json`](src/config/UIElementsList.json) — lists UI block names processed by `IDManager` and `UI`.
-- [`States.json`](src/config/States.json) — initial State data.
-- [`TopPanel.json`](src/config/UI/EditorMode/TopPanel.json) — TopPanel window and its button widget.
-- [`ViewPort.json`](src/config/UI/EditorMode/ViewPort.json) — Viewport window and its layout attachment.
-- [`Toolbar.json`](src/config/UI/EditorMode/Toolbar.json) — SidePanel window and its layout attachment.
-- [`FileButtonPopUpMenu.json`](src/config/UI/EditorMode/FileButtonPopUpMenu.json) — popup configuration and its State binding.
+The console window is described in [`ConsoleWindow.json`](src/config/UI/app/ConsoleWindow.json): an output text bound to `console.get.out`, an input with `submitOnEnter`, and a Send button with the action `console.submit`. The commands you type are logged by the executor together with their results, so they appear in the output through the sink.
 
-## Current boundaries
+## Boundaries
 
-- `DataManager` owns the managers; elements refer to States only by JSON Pointer paths.
-- `UIButton` stores action paths; `UILogic` executes them. `UIRenderer` only reports the click.
-- `UIPopUp` uses an `open.bind` path. The renderer opens the ImGui popup when `UILogic` reports it requested, and calls `ClosePopup` when ImGui closes it.
-- Layout attachment uses element names to find targets; parent-child ownership is represented by `parentID`.
+- Sources of commands (binds, buttons, console input) know nothing about the APIs; APIs know nothing about the sources.
+- A `UIText` can only run queries, so a bound text can never change anything.
+- The renderer never touches data directly: it talks to `UILogic`.
+- Elements refer to States by JSON Pointer paths and to each other by ID.
 
 ## Known limitations
 
-- `ConfigManager` keeps configs in an `unordered_map` by type, so the order in which types (`List`, `States`, `UI`) are loaded is not guaranteed. Only the order of files inside one type follows `ConfigList.json`.
-- A missing autoload config file throws from `ConfigLoader::Load`, and nothing catches it during `DataManager::Initialize()`.
-- Elements are stored in an `unordered_map` by name, so window draw order is unspecified, and each window scans all elements to find its children.
-- `UIElementFactory` selects the element type with an `if` chain, and only buttons use the `parentId` argument.
-- Popups are created and opened, but have no content yet.
-- `IDManager` terminates the application on critical config errors (non-integer ID, or a block with neither ID nor name).
+- `CoreAPI` knows the State `/states/app/console` and the default input name `consoleInput`.
+- `DataManager.h` includes `ui/UIDataManager.h`, so the core depends on the UI.
+- `IDManager` terminates the application on critical config errors.
+- A bound text polls its commands (every 0.1 s by default, see `refresh`).
+- `UIText` draws all its lines every frame, there is no clipping for long texts.
+- Binds are disabled while a text field has the keyboard, so a key bind cannot close the console while you type in it.
+- Child windows ignore their own `open` state; they are drawn whenever the parent is.

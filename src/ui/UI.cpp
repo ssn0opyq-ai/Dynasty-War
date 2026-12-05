@@ -1,10 +1,10 @@
-
 #include "UI.h"
+
+#include <utility>
 
 #include <spdlog/spdlog.h>
 
 #include "../core/DataManager.h"
-#include "../core/ConfigNavigator.h"
 
 
 bool UI::Load(
@@ -12,19 +12,48 @@ bool UI::Load(
 {
     try
     {
-        m_Elements.clear();
+        Clear();
+
+        m_BlockTypes =
+            dataManager.GetUIDataManager().GetUITypesList();
+
+        if (m_BlockTypes.empty())
+        {
+            spdlog::error(
+                "UI: no block types registered. "
+                "Is UIElementsList loaded before the UI configs?"
+            );
+
+            return false;
+        }
 
         const auto& configs =
             dataManager.GetUIDataManager().GetConfigs();
 
         for (const auto& config : configs)
         {
-            if (!LoadConfig(config))
+            if (!config.is_object())
             {
-                m_Elements.clear();
+                spdlog::error(
+                    "UI config root must be an object"
+                );
+
+                Clear();
+                return false;
+            }
+
+            // The file root is a node whose children are
+            // the top-level blocks (parent = -1).
+            if (!LoadChildren(config, -1))
+            {
+                Clear();
                 return false;
             }
         }
+
+        // Targets may live in another file, so this waits
+        // until everything is loaded.
+        ResolveReferences();
 
         spdlog::info(
             "UI loaded successfully. Elements count: {}",
@@ -35,7 +64,7 @@ bool UI::Load(
     }
     catch (const std::exception& e)
     {
-        m_Elements.clear();
+        Clear();
 
         spdlog::error(
             "Failed to load UI: {}",
@@ -47,143 +76,32 @@ bool UI::Load(
 }
 
 
-bool UI::LoadConfig(
-    const nlohmann::json& config)
+bool UI::LoadChildren(
+    const nlohmann::json& parent,
+    int parentId)
 {
-    // Validate structural blocks before processing them.
-    const auto validateBlocks =
-        [](const nlohmann::json& source, const std::string& key)
-        {
-            const auto nodes =
-                ConfigNavigator::FindByKey(source, key);
-
-            for (const auto& node : nodes)
-            {
-                if (!node.value || !node.value->is_array())
-                {
-                    spdlog::error(
-                        "UI config: '{}' must be an array",
-                        key
-                    );
-
-                    return false;
-                }
-            }
-
-            return true;
-        };
-
-
-    if (!validateBlocks(config, "popUp"))
-        return false;
-
-    if (!validateBlocks(config, "window"))
-        return false;
-
-
-    // Load popups.
-    const auto popUps =
-        ConfigNavigator::FindBlocks(config, "popUp");
-
-    for (const auto& block : popUps)
+    // Only registered block names are treated as nodes.
+    // position / color / layout / padding are never visited.
+    for (const auto& block : m_BlockTypes)
     {
-        if (!block.element || !block.element->is_object())
+        const auto it = parent.find(block);
+
+        if (it == parent.end())
+            continue;
+
+        if (!it->is_array())
         {
             spdlog::error(
-                "Invalid popup configuration"
+                "UI config: '{}' must be an array",
+                block
             );
 
             return false;
         }
 
-        auto element = m_ElementFactory.Create(
-            "popUp",
-            *block.element
-        );
-
-        if (!AddElement(std::move(element)))
-            return false;
-    }
-
-
-    // Load windows and their nested widgets.
-    const auto windows =
-        ConfigNavigator::FindBlocks(config, "window");
-
-    for (const auto& windowBlock : windows)
-    {
-        if (!windowBlock.element ||
-            !windowBlock.element->is_object())
+        for (const auto& node : *it)
         {
-            spdlog::error(
-                "Invalid window configuration"
-            );
-
-            return false;
-        }
-
-        auto window = m_ElementFactory.Create(
-            "window",
-            *windowBlock.element
-        );
-
-        if (!AddElement(std::move(window)))
-            return false;
-
-
-        // Widgets are searched inside their owning window.
-        if (!validateBlocks(*windowBlock.element, "widget"))
-            return false;
-
-        const auto widgets =
-            ConfigNavigator::FindBlocks(
-                *windowBlock.element,
-                "widget"
-            );
-
-        for (const auto& widgetBlock : widgets)
-        {
-            if (!widgetBlock.element ||
-                !widgetBlock.element->is_object())
-            {
-                spdlog::error(
-                    "Invalid widget configuration"
-                );
-
-                return false;
-            }
-
-            const auto& widgetConfig =
-                *widgetBlock.element;
-
-            if (!widgetConfig.contains("type"))
-                continue;
-
-            if (!widgetConfig["type"].is_string())
-            {
-                spdlog::error(
-                    "Invalid widget type"
-                );
-
-                return false;
-            }
-
-            const std::string type =
-                widgetConfig["type"].get<std::string>();
-
-            // The owner is the object containing this widget block.
-            const int parentId =
-                widgetBlock.owner
-                ? widgetBlock.owner->value("id", -1)
-                : -1;
-
-            auto widget = m_ElementFactory.Create(
-                type,
-                widgetConfig,
-                parentId
-            );
-
-            if (!AddElement(std::move(widget)))
+            if (!LoadNode(node, block, parentId))
                 return false;
         }
     }
@@ -192,88 +110,232 @@ bool UI::LoadConfig(
 }
 
 
-bool UI::AddElement(
-    std::unique_ptr<UIElement> element)
+bool UI::LoadNode(
+    const nlohmann::json& node,
+    const std::string& block,
+    int parentId)
 {
-    if (!element)
-        return false;
-
-    const std::string& name =
-        element->getName();
-
-    if (m_Elements.find(name) != m_Elements.end())
+    if (!node.is_object())
     {
         spdlog::error(
-            "Duplicate UI element name: '{}'",
-            name
+            "Invalid '{}' configuration: object expected",
+            block
         );
 
         return false;
     }
 
+    // Block name is the type, except 'widget':
+    // it is only a slot, the real type is in the "type" field.
+    std::string type = block;
+
+    if (block == "widget")
+    {
+        if (!node.contains("type") || !node["type"].is_string())
+        {
+            spdlog::warn(
+                "UI: widget without a valid 'type' was skipped"
+            );
+
+            return true;
+        }
+
+        if (parentId < 0)
+        {
+            spdlog::error(
+                "UI: widget must be placed inside a container"
+            );
+
+            return false;
+        }
+
+        type = node["type"].get<std::string>();
+    }
+
+    UIElement* element = AddElement(
+        m_ElementFactory.Create(type, node, parentId),
+        parentId
+    );
+
+    if (!element)
+        return false;
+
+    return LoadChildren(node, element->getID());
+}
+
+
+UIElement* UI::AddElement(
+    std::unique_ptr<UIElement> element,
+    int parentId)
+{
+    if (!element)
+        return nullptr;
+
+    std::string error;
+    bool duplicateName = false;
+
+    // Children are linked by ID, so every element needs a valid
+    // and unique one (IDs are assigned before the UI is loaded).
+    if (!m_Index.Add(element.get(), &error, &duplicateName))
+    {
+        spdlog::error(
+            "UI: element rejected: {}",
+            error
+        );
+
+        return nullptr;
+    }
+
+    if (duplicateName)
+    {
+        spdlog::warn(
+            "UI: several elements are named '{}'. "
+            "Refer to them by id.",
+            element->getName()
+        );
+    }
+
+    UIElement* raw = element.get();
+
     spdlog::info(
-        "Loaded UI element: {} | Type: {}",
-        name,
-        element->GetType()
+        "Loaded UI element: {} | Type: {} | ID: {} | Parent: {}",
+        raw->getName(),
+        raw->GetType(),
+        raw->getID(),
+        parentId
     );
 
-    m_Elements.emplace(
-        name,
-        std::move(element)
-    );
+    m_Elements.push_back(std::move(element));
 
-    return true;
+    if (parentId < 0)
+        m_Roots.push_back(raw);
+    else
+        m_Children[parentId].push_back(raw);
+
+    return raw;
+}
+
+
+void UI::ResolveReferences()
+{
+    for (const auto& element : m_Elements)
+    {
+        const std::string& attach = element->getAttachTo();
+
+        if (attach.empty())
+            continue;
+
+        std::string error;
+
+        const UIElement* target = m_Index.Find(attach, &error);
+
+        if (!target)
+        {
+            // Not fatal: the element is just not positioned by layout.
+            spdlog::error(
+                "UI element '{}' (id {}): attach target: {}",
+                element->getName(),
+                element->getID(),
+                error
+            );
+
+            continue;
+        }
+
+        element->setAttachToID(target->getID());
+    }
+}
+
+
+void UI::Clear()
+{
+    m_Roots.clear();
+    m_Children.clear();
+    m_Index.Clear();
+    m_Elements.clear();
 }
 
 
 // Element accessors
 
+UIElement* UI::GetElementByID(
+    int id)
+{
+    return m_Index.GetByID(id);
+}
+
+
+const UIElement* UI::GetElementByID(
+    int id) const
+{
+    return m_Index.GetByID(id);
+}
+
+
+UIElement* UI::FindByRef(
+    const std::string& ref,
+    std::string* error)
+{
+    return m_Index.Find(ref, error);
+}
+
+
+const UIElement* UI::FindByRef(
+    const std::string& ref,
+    std::string* error) const
+{
+    return m_Index.Find(ref, error);
+}
+
+
 UIElement* UI::GetElement(
     const std::string& name)
 {
-    auto it = m_Elements.find(name);
-
-    if (it == m_Elements.end())
-        return nullptr;
-
-    return it->second.get();
+    return m_Index.GetByName(name);
 }
 
 
 const UIElement* UI::GetElement(
     const std::string& name) const
 {
-    auto it = m_Elements.find(name);
-
-    if (it == m_Elements.end())
-        return nullptr;
-
-    return it->second.get();
+    return m_Index.GetByName(name);
 }
 
 
 bool UI::HasElement(
     const std::string& name) const
 {
-    return m_Elements.find(name) != m_Elements.end();
+    return m_Index.GetByName(name) != nullptr;
 }
 
 
-std::unordered_map
-<
-    std::string,
-    std::unique_ptr<UIElement>
->& UI::GetElements()
+UI::ElementList& UI::GetElements()
 {
     return m_Elements;
 }
 
 
-const std::unordered_map
-<
-    std::string,
-    std::unique_ptr<UIElement>
->& UI::GetElements() const
+const UI::ElementList& UI::GetElements() const
 {
     return m_Elements;
+}
+
+
+const std::vector<UIElement*>& UI::GetRoots() const
+{
+    return m_Roots;
+}
+
+
+const std::vector<UIElement*>& UI::GetChildren(
+    int parentId) const
+{
+    static const std::vector<UIElement*> empty;
+
+    const auto it = m_Children.find(parentId);
+
+    if (it == m_Children.end())
+        return empty;
+
+    return it->second;
 }

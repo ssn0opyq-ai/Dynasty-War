@@ -6,6 +6,19 @@
 #include <SFML/System/Vector2.hpp>
 #include <SFML/Graphics/Color.hpp>
 
+struct Layout
+{
+    std::string Anchor;
+
+    float Left = 0.0f;
+    float Right = 0.0f;
+    float Top = 0.0f;
+    float Bottom = 0.0f;
+
+    float Width = 0.0f;
+    float Height = 0.0f;
+};
+
 class UIElement
 {
 public:
@@ -45,7 +58,13 @@ public:
     const int& getID() const;
     const int& getParentID() const;
 
+    // ID of the "attach" target, resolved once when the UI is loaded.
+    // -1 = not attached.
+    const int& getAttachToID() const;
+
     const std::string& getOpenBind() const;
+
+    const Layout& getLayout() const;
 
 public:
     void setName(
@@ -112,8 +131,16 @@ public:
         const int& ID
     );
 
+    void setAttachToID(
+        int ID
+    );
+
     void setOpenBind(
         const std::string& bind
+    );
+
+    void setLayout(
+        const Layout& layout
     );
 
 protected:
@@ -156,5 +183,9 @@ protected:
 
     int parentID = -1;
 
+    int AttachToID = -1;
+
     std::string OpenBind;
+
+    Layout m_layout;
 };

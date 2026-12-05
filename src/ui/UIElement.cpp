@@ -81,9 +81,19 @@ const int& UIElement::getParentID() const
     return parentID;
 }
 
+const int& UIElement::getAttachToID() const
+{
+    return AttachToID;
+}
+
 const std::string& UIElement::getOpenBind() const
 {
     return OpenBind;
+}
+
+const Layout& UIElement::getLayout() const
+{
+    return m_layout;
 }
 
 void UIElement::setName(
@@ -180,7 +190,17 @@ void UIElement::setParentID(const int& ID)
     parentID = ID;
 }
 
+void UIElement::setAttachToID(int ID)
+{
+    AttachToID = ID;
+}
+
 void UIElement::setOpenBind(const std::string& bind)
 {
     OpenBind = bind;
+}
+
+void UIElement::setLayout(const Layout& layout)
+{
+    m_layout = layout;
 }

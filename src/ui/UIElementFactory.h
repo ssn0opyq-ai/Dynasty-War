@@ -1,4 +1,3 @@
-
 #pragma once
 
 #include <memory>
@@ -15,10 +14,12 @@ public:
 
     UIElementFactory() = default;
 
+    // Creates an element of the given type and links it to its parent.
+    // parentId = -1 means a top-level element.
     std::unique_ptr<UIElement> Create(
         const std::string& type,
         const nlohmann::json& config,
-        const int& parentId = 0
+        const int& parentId = -1
     );
 
 private:
@@ -30,11 +31,18 @@ private:
     );
 
     std::unique_ptr<UIElement> CreateButton(
-        const nlohmann::json& config,
-        const int& parentId
+        const nlohmann::json& config
     );
 
     std::unique_ptr<UIElement> CreatePopUp(
+        const nlohmann::json& config
+    );
+
+    std::unique_ptr<UIElement> CreateInput(
+        const nlohmann::json& config
+    );
+
+    std::unique_ptr<UIElement> CreateText(
         const nlohmann::json& config
     );
 };

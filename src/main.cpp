@@ -1,94 +1,11 @@
-
-#include <SFML/Graphics.hpp>
-
-#include <imgui.h>
-#include <imgui-SFML.h>
-
-#include <spdlog/spdlog.h>
-
-#include "core/DataManager.h"
-
-#include "ui/UI.h"
-#include "ui/UILogic.h"
-#include "ui/UIRenderer.h"
-#include "ui/UILayoutManager.h"
+#include "application/Application.h"
 
 int main()
 {
-    sf::RenderWindow window(
-        sf::VideoMode(1280, 720),
-        "Dynasty War"
-    );
+    Application app;
 
-    window.setFramerateLimit(60);
-
-    if (!ImGui::SFML::Init(window))
-    {
-        spdlog::critical(
-            "ImGui-SFML init failed"
-        );
-
+    if (!app.Initialize())
         return -1;
-    }
 
-    DataManager dataManager;
-
-    if (!dataManager.Initialize())
-    {
-        ImGui::SFML::Shutdown();
-        return -1;
-    }
-
-    UI ui;
-
-    if (!ui.Load(dataManager))
-    {
-        spdlog::critical(
-            "Failed to create UI"
-        );
-
-        ImGui::SFML::Shutdown();
-        return -1;
-    }
-
-    UILogic uiLogic(dataManager);
-    UIRenderer renderer(uiLogic);
-
-    UILayoutManager layoutManager;
-
-    sf::Clock deltaClock;
-
-    while (window.isOpen())
-    {
-        sf::Event event;
-
-        while (window.pollEvent(event))
-        {
-            ImGui::SFML::ProcessEvent(event);
-
-            if (event.type == sf::Event::Closed)
-                window.close();
-        }
-
-        ImGui::SFML::Update(
-            window,
-            deltaClock.restart()
-        );
-
-        layoutManager.Resolve(ui);
-
-        renderer.DrawAll(ui);
-
-        window.clear(
-            sf::Color(30, 30, 30)
-        );
-
-        ImGui::SFML::Render(window);
-
-        window.display();
-    }
-
-    ImGui::SFML::Shutdown();
-
-    return 0;
+    return app.Run();
 }

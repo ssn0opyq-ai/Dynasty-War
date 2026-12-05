@@ -1,0 +1,136 @@
+{
+  "window": [
+    {
+      "name": "Console",
+
+      "open": {
+        "bind": "/states/app/console"
+      },
+
+      "position": {
+        "x": 20,
+        "y": 20
+      },
+
+      "size": {
+        "x": 1000,
+        "y": 680
+      },
+
+      "color": {
+        "r": 20,
+        "g": 20,
+        "b": 20,
+        "a": 250
+      },
+
+      "flags": [
+        "NoResize",
+        "NoCollapse",
+        "NoTitleBar"
+      ],
+
+      "widget": [
+        {
+          "type": "window",
+          "name": "consoleOutput",
+
+          "size": {
+            "x": 960,
+            "y": 620
+          },
+
+          "layout": {
+            "anchor": "parent",
+            "top": 10,
+            "left": 10,
+            "right": 20,
+            "bottom": 50
+          },
+
+          "widget": [
+            {
+              "type": "text",
+              "name": "consoleOutputText",
+              "color": {
+                "r": 0,
+                "g": 200,
+                "b": 0,
+                "a": 255
+              },
+              "autoscroll": false,
+              "refresh": 0.1,
+              "bind": [ "console.get.out" ],
+              "fontSize": 14
+            }
+          ]
+
+        },
+
+        {
+          "type": "window",
+          "name": "consoleInputWindow",
+
+          "layout": {
+            "attach": "consoleOutput",
+            "side": "Bottom",
+            "padding": {
+              "left": 0,
+              "right": 120,
+              "bottom": 10
+            }
+          },
+
+          "size": {
+            "x": 915,
+            "y": 30
+          },
+
+          "flags": [
+            "NoNav",
+            "NoDecoration"
+          ],
+
+          "color": {
+            "r": 30,
+            "g": 30,
+            "b": 30,
+            "a": 250
+          },
+
+          "widget": [
+            {
+              "type": "input",
+              "name": "consoleInput",
+              "submitOnEnter": true,
+              "position": {
+                "x": 5,
+                "y": 5
+              }
+
+            }
+          ]
+        },
+
+        {
+          "type": "button",
+          "name": "Send",
+
+          "layout": {
+            "attach": "consoleInputWindow",
+            "side": "Right",
+            "padding": {
+              "top": 5,
+              "left": 5
+            }
+          },
+
+          "action": [
+            "console.submit"
+          ]
+        }
+      ]
+    }
+
+  ]
+}

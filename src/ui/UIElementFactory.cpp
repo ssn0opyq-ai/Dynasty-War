@@ -1,4 +1,3 @@
-
 #include "UIElementFactory.h"
 
 #include <spdlog/spdlog.h>
@@ -6,6 +5,8 @@
 #include "elements/UIWindow.h"
 #include "elements/UIButton.h"
 #include "elements/UIPopUp.h"
+#include "elements/UIInput.h"
+#include "elements/UIText.h"
 
 
 std::unique_ptr<UIElement> UIElementFactory::Create(
@@ -13,21 +14,38 @@ std::unique_ptr<UIElement> UIElementFactory::Create(
     const nlohmann::json& config,
     const int& parentId)
 {
+    std::unique_ptr<UIElement> element;
+
     if (type == "window")
-        return CreateWindow(config);
+        element = CreateWindow(config);
 
-    if (type == "button")
-        return CreateButton(config, parentId);
+    else if (type == "button")
+        element = CreateButton(config);
 
-    if (type == "popUp")
-        return CreatePopUp(config);
+    else if (type == "popUp")
+        element = CreatePopUp(config);
 
-    spdlog::error(
-        "UIElementFactory: Unknown element type '{}'",
-        type
-    );
+    else if (type == "input")
+        element = CreateInput(config);
 
-    return nullptr;
+    else if (type == "text")
+        element = CreateText(config);
+
+    else
+    {
+        spdlog::error(
+            "UIElementFactory: Unknown element type '{}'",
+            type
+        );
+
+        return nullptr;
+    }
+
+    // One place for the parent link, for every element type.
+    if (element)
+        element->setParentID(parentId);
+
+    return element;
 }
 
 
@@ -46,8 +64,7 @@ std::unique_ptr<UIElement> UIElementFactory::CreateWindow(
 
 
 std::unique_ptr<UIElement> UIElementFactory::CreateButton(
-    const nlohmann::json& config,
-    const int& parentId)
+    const nlohmann::json& config)
 {
     auto button = std::make_unique<UIButton>();
 
@@ -60,8 +77,6 @@ std::unique_ptr<UIElement> UIElementFactory::CreateButton(
         *button,
         config
     );
-
-    button->setParentID(parentId);
 
     return button;
 }
@@ -78,4 +93,38 @@ std::unique_ptr<UIElement> UIElementFactory::CreatePopUp(
     );
 
     return popUp;
+}
+
+std::unique_ptr<UIElement> UIElementFactory::CreateInput(const nlohmann::json& config)
+{
+    auto input = std::make_unique< UIInput>();
+
+    m_UIElementParser.ApplyBaseProperties(
+        *input,
+        config
+    );
+
+    m_UIElementParser.ApplyInputProperties(
+        *input,
+        config
+    );
+
+    return input;
+}
+
+std::unique_ptr<UIElement> UIElementFactory::CreateText(const nlohmann::json& config)
+{
+    auto text = std::make_unique<UIText>();
+
+    m_UIElementParser.ApplyBaseProperties(
+        *text,
+        config
+    );
+
+    m_UIElementParser.ApplyTextProperties(
+        *text,
+        config
+    );
+
+    return text;
 }

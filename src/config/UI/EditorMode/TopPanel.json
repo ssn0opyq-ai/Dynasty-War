@@ -2,7 +2,7 @@
   "window": [
     {
       "name": "TopPanel",
-      "id": 0,
+
       "open": true,
 
       "position": {
@@ -33,8 +33,6 @@
         {
           "type": "button",
 
-          "id": 10,
-
           "position": {
             "x": 10,
             "y": 10
@@ -47,7 +45,7 @@
           "active": true,
 
           "action": [
-            "/states/editor_mode/top_panel/filePopUpMenu"
+            "/states/app/editor_mode/top_panel/filePopUpMenu"
           ]
         }
 

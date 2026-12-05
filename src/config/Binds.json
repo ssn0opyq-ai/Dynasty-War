@@ -1,0 +1,16 @@
+{
+  "console": [
+    {
+      "key": [ 54 ],
+      "trigger": "press",
+      "action": [ "console" ]
+    }
+  ],
+  "SendCommand": [
+    {
+      "key": [ 58 ],
+      "trigger": "press",
+      "action": [ "console.submit" ]
+    }
+  ]
+}

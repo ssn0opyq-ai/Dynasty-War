@@ -12,6 +12,11 @@ public:
 
 private:
 
+    void ResolveParentAnchor(
+        UI& ui,
+        UIElement& source
+    );
+
     void AttachRight(
         UIElement& source,
         const UIElement& target
